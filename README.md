@@ -26,11 +26,13 @@ light-assistant/
 
 ### Setup of Webserver & GUI:
 
+- Use a supported Node.js 22 release (at least 22.22.2). If the Pi uses NVM, install the Node.js 22 line with `nvm install 22` before running `./build.sh`.
 - Run `npm install` to install the dependencies
 - If you want to add the SPL meter, you need to install splread from here: https://github.com/pvachon/gm1356/tree/master
 - Run `npm run dev` to start the development server(s)
 
 You might want to run this on a raspberry PI and set it up so that it automatically starts when the pi starts and then opens the browser to the local webserver.
+Browser clients access the WebSocket through the web server at `/ws`. The backend listens on localhost only. If you change `WS_PORT`, use the same value when building and running the application.
 
 ### MagicQ Setup
 

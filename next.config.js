@@ -2,9 +2,6 @@
 module.exports = {
   poweredByHeader: false,
   reactStrictMode: false,
-  eslint: {
-    ignoreDuringBuilds: true,
-  },
   typescript: {
     tsconfigPath: "./tsconfig.json",
   },
@@ -12,7 +9,7 @@ module.exports = {
     return [
       {
         source: "/ws",
-        destination: "http://localhost:3001",
+        destination: `http://127.0.0.1:${Number(process.env.WS_PORT || 3001)}`,
       },
     ];
   },

@@ -19,9 +19,9 @@ git -c credential.helper= -c core.askPass= -c credential.interactive=never pull 
 
 echo 'Installing locked dependencies'
 if [[ -x /home/keller/.nvm/nvm-exec ]]; then
-  NODE_VERSION=20 /home/keller/.nvm/nvm-exec npm ci
+  NODE_VERSION=22 /home/keller/.nvm/nvm-exec npm ci
   echo 'Building Magic Qboard'
-  NODE_VERSION=20 /home/keller/.nvm/nvm-exec npm run build
+  NODE_VERSION=22 /home/keller/.nvm/nvm-exec npm run build
 else
   npm ci
   echo 'Building Magic Qboard'

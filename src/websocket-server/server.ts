@@ -11,7 +11,7 @@ import {
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { systemCommands } from "@/system-commands";
-import { WebSocketServer, WebSocket } from "ws";
+import { WebSocketServer, WebSocket, type VerifyClientCallbackSync } from "ws";
 import { WindowsMagicQService, type WindowsMagicQSnapshot, type WindowsSystemMetrics } from "./services/windows-magicq";
 import { SPLApiService, splPublications, type SPLMeasurement } from "./services/spl-source";
 import { ToskLightApiService } from "./services/tosklight-api";
@@ -21,6 +21,18 @@ import { defaultPiMessagesState, validatePiMessagesState, type PiMessage, type P
 import { SPLStateCalculator, type SPLState } from "./services/spl-state";
 import { SystemClockService } from "./services/system-clock";
 import { networkInterfaces } from "node:os";
+
+const hasSameWebSocketOrigin: VerifyClientCallbackSync = ({ origin, req }) => {
+  if (!origin) return true;
+  const host = req.headers["x-forwarded-host"] ?? req.headers.host;
+  if (typeof host !== "string") return false;
+  try {
+    const url = new URL(origin);
+    return (url.protocol === "http:" || url.protocol === "https:") && url.host === host.toLowerCase();
+  } catch {
+    return false;
+  }
+};
 
 export class WebSocketService {
   private wss: WebSocketServer;
@@ -158,7 +170,11 @@ export class WebSocketService {
       `);
 
     // Initialize WebSocket server
-    this.wss = new WebSocketServer({ port: wsPort });
+    this.wss = new WebSocketServer({
+      host: "127.0.0.1",
+      port: wsPort,
+      verifyClient: hasSameWebSocketOrigin,
+    });
 
     // Initialize other services
     this.childProcess = new ChildProcess();
@@ -1370,7 +1386,11 @@ export class WebSocketService {
     this.releaseHeldPhysicalButtons();
     this.splApi.stop();
     if (this.splStateTimer) clearInterval(this.splStateTimer);
-    this.mqttBroker.publish("tosklight/spl/availability", "offline", true);
+    if (this.timeInterval) {
+      clearInterval(this.timeInterval);
+      this.timeInterval = null;
+    }
+    await this.mqttBroker.publish("tosklight/spl/availability", "offline", true);
 
     // Clear show loading interval
     if (this.showLoadingInterval) {
@@ -1397,11 +1417,6 @@ export class WebSocketService {
       this.magicqSource === "tosklight" ? Promise.resolve(this.toskLightApi.stop()) : Promise.resolve(),
       this.mqttBroker.stop(),
     ]);
-
-    if (this.timeInterval) {
-      clearInterval(this.timeInterval);
-      this.timeInterval = null;
-    }
 
     // Close the WebSocket server
     await new Promise<void>((resolve, reject) => {
