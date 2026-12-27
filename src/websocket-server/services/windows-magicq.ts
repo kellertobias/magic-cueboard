@@ -3,6 +3,8 @@ import WebSocket from "ws";
 
 export interface WindowsMagicQExecutor {
   number: number;
+  position?: number;
+  action?: string | null;
   name: string;
   type: "toggle" | "flash" | "solo" | "fader" | "other";
   color: string | null;
@@ -20,6 +22,7 @@ export interface WindowsMagicQSnapshot {
   source?: "idle" | "magicq" | "tosklight";
   connected: boolean;
   page: 1;
+  playbackPage?: number;
   showName: string | null;
   executors: Record<number, WindowsMagicQExecutor>;
   layoutMode: "legacy" | "new";
@@ -123,9 +126,9 @@ export class WindowsMagicQService extends EventEmitter {
     return true;
   }
 
-  public sendExecutor(number: number, value: number, phase: "press" | "release" | "click" | "level"): boolean {
+  public sendExecutor(number: number, value: number, phase: "press" | "release" | "click" | "level", playbackPage?: number): boolean {
     if (this.socket?.readyState !== WebSocket.OPEN || !Number.isInteger(number) || number < 1 || number > 42 || !Number.isFinite(value) || value < 0 || value > 1) return false;
-    this.socket.send(JSON.stringify({ type: "executor-command", number, value, phase }));
+    this.socket.send(JSON.stringify({ type: "executor-command", number, value, phase, playbackPage }));
     return true;
   }
 

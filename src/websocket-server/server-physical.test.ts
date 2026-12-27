@@ -7,6 +7,7 @@ function physicalRuntime(source: "windows" | "tosklight", type: "flash" | "toggl
   const broadcasts: Array<{ type: string; data: { number: number; value: number } }> = [];
   const runtime = Object.create(WebSocketService.prototype) as Record<string, unknown>;
   runtime.magicqSource = source;
+  if (source === "tosklight") runtime.playbackPage = 1;
   runtime.state = { 1: { type, value: 0 }, 41: { type: "fader", value: 0 } };
   runtime.heldPhysicalButtons = new Map();
   runtime.ignoredPhysicalReleases = new Set();
@@ -17,7 +18,6 @@ function physicalRuntime(source: "windows" | "tosklight", type: "flash" | "toggl
   runtime.syncLocalButtonHardware = () => {};
   runtime.sendShowSetup = async () => {};
   runtime.windowsMagicq = { sendExecutor(number: number, value: number, phase: string) { calls.push(["bridge", number, value, phase]); return true; } };
-  runtime.toskLightApi = { async sendExecutor(number: number, value: number, phase: string) { calls.push(["tosklight", number, value, phase]); return true; } };
   const call = (number: number, value: number, phase: "press" | "release" | "level") =>
     (runtime as unknown as { handlePhysicalExecutor: (number: number, value: number, phase: "press" | "release" | "level") => void }).handlePhysicalExecutor(number, value, phase);
   const releaseHeld = () => (runtime as unknown as { releaseHeldPhysicalButtons: () => void }).releaseHeldPhysicalButtons();
@@ -30,6 +30,30 @@ function physicalRuntime(source: "windows" | "tosklight", type: "flash" | "toggl
 }
 
 describe("Pi Cueboard action routing", () => {
+  it("uses the bridge snapshot for the second screen and forwards touch to the displayed page", async () => {
+    const { runtime, state } = physicalRuntime("windows", "toggle");
+    const surface = runtime as unknown as {
+      handleWindowsSnapshot: (snapshot: unknown) => Promise<void>;
+      magicqData: { playbackPage: number; executors: Record<number, unknown> };
+      handleExecutorMessage: (ws: unknown, message: unknown) => Promise<void>;
+    };
+    const sent: unknown[][] = [];
+    runtime.windowsMagicq = { sendExecutor(...args: unknown[]) { sent.push(args); return true; } };
+    runtime.sourceSelection = "auto";
+    const first = { number: 1, position: 31, name: "Wash", color: "ff8000", action: "flash", type: "flash", value: 1 };
+    const last = { number: 40, position: 70, name: "End", action: "go", type: "toggle", value: 0 };
+    await surface.handleWindowsSnapshot({ source: "tosklight", playbackPage: 6, connected: true, executors: { 1: first, 40: last } });
+    expect(surface.magicqData).toMatchObject({ playbackPage: 6, executors: { 1: first, 40: last } });
+    expect(state()).toBe(1);
+    await surface.handleExecutorMessage({}, { address: 40, value: 1, phase: "click" });
+    expect(sent).toEqual([[40, 1, "click", 6]]);
+    await surface.handleWindowsSnapshot({ source: "tosklight", connected: false, executors: {} });
+    expect(state()).toBeUndefined();
+    expect(surface.magicqData.executors).toEqual({});
+    await surface.handleExecutorMessage({}, { address: 40, value: 1, phase: "click" });
+    expect(sent).toHaveLength(1);
+  });
+
   it("forwards Flash edges and fader values to Windows MagicQ", () => {
     const { calls, call } = physicalRuntime("windows", "flash");
     call(1, 1, "press");
@@ -38,12 +62,12 @@ describe("Pi Cueboard action routing", () => {
     expect(calls).toEqual([["bridge", 1, 1, "press"], ["bridge", 1, 0, "release"], ["bridge", 41, 0.5, "level"]]);
   });
 
-  it("forwards ordinary clicks and fader values to Windows ToskLight", () => {
+  it("forwards both button edges and fader values to Windows ToskLight", () => {
     const { calls, call } = physicalRuntime("tosklight", "toggle");
     call(1, 1, "press");
     call(1, 0, "release");
     call(41, 0.75, "level");
-    expect(calls).toEqual([["bridge", 1, 1, "click"], ["bridge", 41, 0.75, "level"]]);
+    expect(calls).toEqual([["bridge", 1, 1, "press"], ["bridge", 1, 0, "release"], ["bridge", 41, 0.75, "level"]]);
   });
 
   it("keeps Flash momentary through the Windows bridge in ToskLight mode", () => {

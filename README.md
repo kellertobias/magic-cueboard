@@ -72,14 +72,16 @@ SURFACE_SOURCE=windows
 WINDOWS_MAGICQ_WS_URL=ws://10.99.0.1:47872/surface
 WINDOWS_MAGICQ_TOKEN=tosklight-magicq-feed-v1
 
-# ToskLight on the Windows show computer. The Pi reads page/show metadata
-# through its operator session and sends physical Cueboard actions to the bridge.
+# ToskLight on the Windows show computer via its hardware bridge.
 SURFACE_SOURCE=tosklight
-TOSKLIGHT_API_URL=http://10.99.0.1:5000
 WINDOWS_MAGICQ_WS_URL=ws://10.99.0.1:47872/surface
 ```
 
-`MAGICQ_SOURCE=self|windows` remains accepted for existing installations. `SURFACE_SOURCE` takes precedence and supports `auto|self|windows|tosklight`. In automatic mode the Pi can boot before the Windows computer; both the Windows surface connection and the ToskLight API retry after boot, disconnects, and restarts. MagicQ always has priority.
+`MAGICQ_SOURCE=self|windows` remains accepted for existing installations. `SURFACE_SOURCE` takes precedence and supports `auto|self|windows|tosklight`. In automatic mode the Pi can boot before the Windows computer; the Windows surface connection retries after boot, disconnects, and restarts. MagicQ always has priority.
+
+### ToskLight second screen
+
+Use the updated Windows Hardware Bridge with Auto or ToskLight selected. The Pi shows the resolved page, positions 31–40, 41–50, 51–60 and 61–70 in screen order. Each key shows its assigned name, colour and first button function. The two pots retain their existing positions 41 and 42. The Windows bridge reads the loopback API and carries grid updates, touch and hardware input over the authenticated surface socket. TOSKLIGHT_API_URL is no longer required on the Pi. Empty slots are available for assignment.
 
 ### External SPL meter API
 
@@ -93,7 +95,7 @@ The executor layout can be changed in the on-screen Settings panel and is persis
 - `new`: buttons use every row and take their colour, Toggle/Flash/Solo type, region, active state, and fader metadata directly from Execute Page 1. The two potentiometers control the first two fader items on the page.
 In both layouts the live Remote grid supplies button text and active state. Legacy mode preserves the existing paired name/configuration rows; New mode gets colour, button type, region and fader properties directly from the selected API or MagicQ Remote metadata.
 
-The Cueboard is attached to the Raspberry Pi. On Linux, Magic Qboard discovers only its Leonardo USB ID `2341:8037`, so the SPL meter or another serial device cannot be mistaken for the board. `BUTTON_CONTROLLER_PORT` can pin a known port if needed. On Windows, local serial discovery stays off unless a port is explicitly set. All physical Cueboard button and fader actions travel from the Pi through the authenticated Windows bridge, which routes them to MagicQ or ToskLight according to its current owner. MagicQ feed and ToskLight API snapshots provide live values and colours to drive the Pi board LEDs. The UI remains visible while the board or Windows reconnects.
+The Cueboard is attached to the Raspberry Pi. On Linux, Magic Qboard discovers only its Leonardo USB ID `2341:8037`, so the SPL meter or another serial device cannot be mistaken for the board. `BUTTON_CONTROLLER_PORT` can pin a known port if needed. On Windows, local serial discovery stays off unless a port is explicitly set. All physical Cueboard button and fader actions travel from the Pi through the authenticated Windows bridge, which routes them to MagicQ or ToskLight according to its current owner. Windows surface snapshots provide live values and colours to drive the Pi board LEDs. The UI remains visible while the board or Windows reconnects.
 
 ### Setup of the Hardware:
 

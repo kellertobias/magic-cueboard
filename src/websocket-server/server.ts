@@ -14,7 +14,6 @@ import { systemCommands } from "@/system-commands";
 import { WebSocketServer, WebSocket, type VerifyClientCallbackSync } from "ws";
 import { WindowsMagicQService, type WindowsMagicQSnapshot, type WindowsSystemMetrics } from "./services/windows-magicq";
 import { SPLApiService, splPublications, type SPLMeasurement } from "./services/spl-source";
-import { ToskLightApiService } from "./services/tosklight-api";
 import { OptimisticButtons } from "./services/optimistic-buttons";
 import { defaultSPLSettings, validateSPLSettings, type SPLSettings } from "../lib/spl-settings";
 import { defaultPiMessagesState, validatePiMessagesState, type PiMessage, type PiMessagesState } from "../lib/pi-messages";
@@ -68,7 +67,7 @@ export class WebSocketService {
   private sourceSelection: "auto" | "self" | "windows" | "tosklight";
   private activeSurfaceMode: "idle" | "magicq" | "tosklight" = "idle";
   private windowsMagicq: WindowsMagicQService;
-  private toskLightApi: ToskLightApiService;
+  private playbackPage?: number;
   private layoutMode: "legacy" | "new";
   private layoutSettingsPath: string;
   private splApi: SPLApiService;
@@ -107,7 +106,6 @@ export class WebSocketService {
     magicqSource,
     windowsMagicqUrl,
     windowsMagicqToken,
-    toskLightApiUrl,
     layoutMode,
     layoutSettingsPath,
     splApiUrl,
@@ -130,7 +128,6 @@ export class WebSocketService {
     magicqSource: "auto" | "self" | "windows" | "tosklight";
     windowsMagicqUrl: string;
     windowsMagicqToken: string;
-    toskLightApiUrl: string;
     layoutMode: "legacy" | "new";
     layoutSettingsPath: string;
     splApiUrl: string | null;
@@ -195,7 +192,6 @@ export class WebSocketService {
       host: mqttHost,
     });
     this.windowsMagicq = new WindowsMagicQService(windowsMagicqUrl, windowsMagicqToken);
-    this.toskLightApi = new ToskLightApiService(toskLightApiUrl);
     this.splApi = new SPLApiService(splApiUrl, splApiIntervalMilliseconds);
     this.splSettingsPath = splSettingsPath;
     this.splSettings = this.loadSPLSettings();
@@ -207,7 +203,6 @@ export class WebSocketService {
     this.setupMagicQOscEvents();
     this.setupMagicQProgrammerEvents();
     this.setupWindowsMagicQEvents();
-    this.setupToskLightApiEvents();
     this.setupWebSocketServer();
     this.setupCommandExecutorEvents();
     this.setupSPLMeterEvents();
@@ -231,9 +226,7 @@ export class WebSocketService {
     this.windowsMagicq.start();
     if (this.magicqSource === "self") {
       this.magicqOsc.start();
-      // Note: magicqProgrammer starts conditionally when clients request programmer data
-    } else if (this.magicqSource === "tosklight") {
-      this.toskLightApi.start();
+      // The programmer starts when requested by a client.
     }
     this.mqttBroker.start();
     this.publishDJMessageSettings();
@@ -295,6 +288,7 @@ export class WebSocketService {
   }
 
   private handlePhysicalExecutor(number: number, value: number, phase: "press" | "release" | "level"): void {
+    if (this.magicqSource === "tosklight" && !this.playbackPage && phase !== "release") return;
     if (number <= 40 && phase === "press") {
       if (this.heldPhysicalButtons.has(number)) return;
       this.ignoredPhysicalReleases.delete(number);
@@ -312,10 +306,10 @@ export class WebSocketService {
       return;
     }
     const type = held?.type || this.state[number]?.type || (number > 40 ? "fader" : "toggle");
-    const effectivePhase = phase === "level" ? "level" : type === "flash" ? phase : phase === "release" ? "click" : null;
+    const effectivePhase = this.magicqSource === "tosklight" || type === "flash" || phase === "level" ? phase : phase === "release" ? "click" : null;
     if (!effectivePhase) return;
     const effectiveValue = effectivePhase === "click" ? 1 : value;
-    if (!this.windowsMagicq.sendExecutor(number, effectiveValue, effectivePhase)) return;
+    if (!this.windowsMagicq.sendExecutor(number, effectiveValue, effectivePhase, this.playbackPage)) return;
     if (number <= 40) {
       if (type === "flash") this.previewLocalButton(number, phase === "press");
       else if (effectivePhase === "click") this.previewLocalButton(number, type === "solo" || !(this.state[number]?.value > 0), type === "solo", true);
@@ -325,10 +319,10 @@ export class WebSocketService {
   private releaseHeldPhysicalButtons(): void {
     for (const [number, held] of this.heldPhysicalButtons) {
       this.ignoredPhysicalReleases.add(number);
-      if (held.type !== "flash") continue;
+      if (held.type !== "flash" && held.source !== "tosklight") continue;
       this.previewLocalButton(number, false);
       if (held.source === "self") this.handleExecutorCommand(number, 0);
-      else this.windowsMagicq.sendExecutor(number, 0, "release");
+      else this.windowsMagicq.sendExecutor(number, 0, "release", this.playbackPage);
     }
     this.heldPhysicalButtons.clear();
   }
@@ -368,6 +362,7 @@ export class WebSocketService {
     this.windowsMagicq.on("connection", (connected: boolean) => {
       this.remoteSurfaceConnected = connected;
       this.broadcast({ type: "system-connection", data: { connected } });
+      if (!connected && this.magicqSource === "tosklight") this.clearToskGrid();
       if (!connected) { this.remoteHardwareAvailable = false; this.optimisticButtons.clear(); this.windowsSystem = null; this.broadcast({ type: "system-metrics", data: null }); }
       if (connected) {
         if (!this.localHardwareConnected) this.windowsMagicq.setBrightness(this.brightnessSettings.inactive, this.brightnessSettings.active);
@@ -404,7 +399,7 @@ export class WebSocketService {
       if (this.sourceSelection === "auto") {
         this.activeSurfaceMode = snapshotSource;
         this.broadcast({ type: "source-values", data: { source: this.sourceSelection, activeSource: this.activeSurfaceMode } });
-        if (snapshotSource === "tosklight") { await this.activateRuntimeSource("tosklight"); return; }
+        if (snapshotSource === "tosklight") await this.activateRuntimeSource("tosklight");
         if (snapshotSource === "idle") {
           await this.activateRuntimeSource("windows");
           this.optimisticButtons.clear();
@@ -412,9 +407,19 @@ export class WebSocketService {
           this.broadcast({ type: "magicq-connection", data: { connected: false, source: "idle" } });
           return;
         }
-        await this.activateRuntimeSource("windows");
+        if (snapshotSource === "magicq") await this.activateRuntimeSource("windows");
       }
-      if (this.magicqSource !== "windows") return;
+      if (this.magicqSource === "tosklight") {
+        if (snapshotSource !== "tosklight" || !snapshot.connected || !snapshot.playbackPage) {
+          this.clearToskGrid();
+          return;
+        }
+        this.playbackPage = snapshot.playbackPage;
+        this.applyExternalSnapshot(snapshot);
+        this.broadcast({ type: "magicq-connection", data: { connected: true, source: "tosklight" } });
+        return;
+      }
+      if (this.magicqSource !== "windows" || snapshotSource !== "magicq") return;
       const executors: MagicQData["executors"] = {};
       if (!snapshot.connected) this.optimisticButtons.clear();
       this.state = {};
@@ -443,24 +448,28 @@ export class WebSocketService {
       this.broadcast({ type: "magicq-connection", data: { connected: snapshot.connected, source: "windows" } });
   }
 
+  private clearToskGrid(): void {
+    this.releaseHeldPhysicalButtons();
+    this.playbackPage = undefined;
+    this.magicqData = { showName: null, executors: {} };
+    this.state = {};
+    this.syncLocalButtonHardware();
+    void this.sendShowSetup();
+    this.broadcast({ type: "magicq-connection", data: { connected: false, source: "tosklight" } });
+  }
+
   private applyExternalSnapshot(snapshot: WindowsMagicQSnapshot): void {
     const executors: MagicQData["executors"] = {};
     this.state = {};
     for (const [key, executor] of Object.entries(snapshot.executors)) {
       const number = Number(key);
-      executors[number] = { number, name: executor.name, type: executor.type, color: executor.color, defaultColor: executor.defaultColor, dotColor: executor.dotColor, mode: executor.mode ?? undefined, region: executor.region };
-      this.state[number] = { type: executor.type, value: this.optimisticButtons.value(number, executor.value), region: executor.region };
+      executors[number] = { ...executor, number, mode: executor.mode ?? undefined };
+      this.state[number] = { type: executor.type, value: executor.value, region: executor.region };
     }
-    this.magicqData = { showName: snapshot.showName, executors };
+    this.magicqData = { showName: snapshot.showName, executors, playbackPage: snapshot.playbackPage };
     this.syncLocalButtonHardware();
     void this.sendShowSetup();
     for (const [number, value] of Object.entries(this.state)) this.broadcast({ type: "val", data: { number: Number(number), value: value.value } });
-  }
-
-  private setupToskLightApiEvents(): void {
-    this.toskLightApi.on("connection", (connected: boolean) => { if (this.magicqSource === "tosklight") this.broadcast({ type: "magicq-connection", data: { connected, source: "tosklight" } }); });
-    this.toskLightApi.on("warning", (error: Error) => console.warn("[ToskLight API]", error.message));
-    this.toskLightApi.on("snapshot", (snapshot: WindowsMagicQSnapshot) => { if (this.magicqSource === "tosklight") this.applyExternalSnapshot(snapshot); });
   }
 
   private loadSurfaceSource(fallback: "auto" | "self" | "windows" | "tosklight"): "auto" | "self" | "windows" | "tosklight" {
@@ -484,12 +493,11 @@ export class WebSocketService {
       this.showLoadingInterval = null;
       await Promise.all([Promise.resolve(this.magicqOsc.stop()), this.magicqProgrammer.stop()]);
     }
-    if (previous === "tosklight") this.toskLightApi.stop();
     this.magicqSource = source;
+    this.playbackPage = undefined;
     this.magicqData = null;
     this.state = {};
     if (source === "self") { this.magicqOsc.start(); this.startPeriodicShowLoading(); }
-    if (source === "tosklight") this.toskLightApi.start();
     if (this.sourceSelection !== "auto") this.activeSurfaceMode = source === "tosklight" ? "tosklight" : "magicq";
     this.broadcast({ type: "source-values", data: { source: this.sourceSelection, activeSource: this.activeSurfaceMode } });
     await this.sendShowSetup();
@@ -499,7 +507,10 @@ export class WebSocketService {
     this.sourceSelection = source;
     writeFileSync(this.sourceSettingsPath, JSON.stringify({ source }, null, 2));
     if (source === "auto") { await this.activateRuntimeSource("windows"); this.windowsMagicq.requestSnapshot(); }
-    else await this.activateRuntimeSource(source);
+    else {
+      await this.activateRuntimeSource(source);
+      if (source !== "self") this.windowsMagicq.requestSnapshot();
+    }
     this.broadcast({ type: "source-values", data: { source: this.sourceSelection, activeSource: this.activeSurfaceMode } });
   }
 
@@ -585,8 +596,7 @@ export class WebSocketService {
    */
   private async handleWebSocketMessage(
     ws: WebSocket,
-    // biome-ignore lint/suspicious/noExplicitAny: <explanation>
-    data: any
+    data: WebSocket.RawData
   ): Promise<void> {
     try {
       const message = JSON.parse(data.toString());
@@ -841,11 +851,10 @@ export class WebSocketService {
    * Handles the reload-executors message
    */
   private async handleReloadExecutors(): Promise<void> {
-    if (this.magicqSource === "windows") {
+    if (this.magicqSource === "windows" || this.magicqSource === "tosklight") {
       this.windowsMagicq.requestSnapshot();
       return;
     }
-    if (this.magicqSource === "tosklight") return;
     this.magicqData = await this.magicqHttp.fetchData();
     this.sendShowSetup();
     if (this.magicqData && "executors" in this.magicqData) {
@@ -872,23 +881,17 @@ export class WebSocketService {
    */
   private async handleExecutorMessage(
     ws: WebSocket,
-    // biome-ignore lint/suspicious/noExplicitAny: <explanation>
-    message: any
+    message: { address: number; value: number; phase?: string }
   ): Promise<void> {
     try {
-      if (this.magicqSource === "windows") {
+      if (this.magicqSource === "windows" || this.magicqSource === "tosklight") {
+        if (this.magicqSource === "tosklight" && !this.playbackPage) return;
         const number = Number(message.address);
         const value = Number(message.value);
         const phase = message.phase === "press" || message.phase === "release" || message.phase === "click" || message.phase === "level"
           ? message.phase
           : "level";
-        if (!this.windowsMagicq.sendExecutor(number, value, phase)) ws.send(JSON.stringify({ type: "error", error: "Windows surface API is not connected." }));
-        return;
-      }
-      if (this.magicqSource === "tosklight") {
-        const number = Number(message.address), value = Number(message.value);
-        const phase = message.phase === "press" || message.phase === "release" || message.phase === "click" || message.phase === "level" ? message.phase : "level";
-        if (!await this.toskLightApi.sendExecutor(number, value, phase)) ws.send(JSON.stringify({ type: "error", error: "ToskLight API is not connected." }));
+        if (!this.windowsMagicq.sendExecutor(number, value, phase, this.playbackPage)) ws.send(JSON.stringify({ type: "error", error: "Windows surface API is not connected." }));
         return;
       }
       if (message.address && message.value !== undefined) {
@@ -913,8 +916,7 @@ export class WebSocketService {
    */
   private async handleSetBrightness(
     ws: WebSocket,
-    // biome-ignore lint/suspicious/noExplicitAny: <explanation>
-    message: any
+    message: { data?: { inactive?: number; active?: number } }
   ): Promise<void> {
     try {
       if (
@@ -1064,8 +1066,7 @@ export class WebSocketService {
    * Updates button colors based on showfile data
    */
 
-  // biome-ignore lint/suspicious/noExplicitAny: <explanation>
-  private updateButtonColors(executors: Record<number, any>): void {
+  private updateButtonColors(executors: MagicQData["executors"]): void {
     for (const [exec, data] of Object.entries(executors)) {
       const button = Number(exec) - 1;
       if (button >= 0 && button < 40) {
@@ -1169,8 +1170,7 @@ export class WebSocketService {
     });
   }
 
-  // biome-ignore lint/suspicious/noExplicitAny: <explanation>
-  private broadcast(data: any): void {
+  private broadcast<T extends { type: string }>(data: T): void {
     const message = JSON.stringify(data);
     for (const client of this.wss.clients) {
       if (client.readyState === WebSocket.OPEN) {
@@ -1264,6 +1264,9 @@ export class WebSocketService {
   private syncLocalButtonHardware(): void {
     if (!this.localHardwareConnected || !this.magicqData || !("executors" in this.magicqData)) return;
     this.updateButtonColors(this.magicqData.executors);
+    if (this.magicqSource === "tosklight" && !this.playbackPage) {
+      for (let i = 0; i < 40; i++) this.buttonController.setButtonColor(i, "000");
+    }
     for (let number = 1; number <= 40; number++) this.buttonController.setButtonActive(number - 1, (this.state[number]?.value || 0) > 0);
   }
 
@@ -1414,7 +1417,6 @@ export class WebSocketService {
       this.magicqSource === "self" ? this.magicqProgrammer.stop() : Promise.resolve(),
       Promise.resolve(this.buttonController.stop()),
       this.windowsMagicq.stop(),
-      this.magicqSource === "tosklight" ? Promise.resolve(this.toskLightApi.stop()) : Promise.resolve(),
       this.mqttBroker.stop(),
     ]);
 

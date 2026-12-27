@@ -1,12 +1,15 @@
 "use client";
 
 import clsx from "clsx";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { btnBaseClasses } from "./button";
 
 export interface Executor {
   number: number;
+  position?: number;
+  action?: string | null;
+  value?: number;
   name: string;
   type: "toggle" | "flash" | "solo" | "fader" | "other";
   color: string | null;
@@ -21,6 +24,7 @@ export type WSMessage =
       type: "show-setup";
       data: {
         executors?: Record<number, Executor>;
+        playbackPage?: number;
         showName?: string;
         ip?: string;
       };
@@ -69,6 +73,7 @@ const darkenColor = (color: string, amount: number) => {
 };
 
 function displayName(executor?: Executor): string {
+  if (executor?.position) return executor.name;
   return (executor?.name || "")
     .split(" · ")
     .filter((part) => !["CS", "SO", "FL", "FD"].includes(part.trim().toUpperCase()))
@@ -88,6 +93,7 @@ function ExecutorButton({
 }) {
   const isActive = value > 0;
   const name = displayName(executor);
+  const sendEdges = Boolean(executor?.position) || executor?.type === "flash";
 
   const bgActive = executor?.color
     ? `#${darkenColor(executor.color, 0.5)}`
@@ -114,25 +120,28 @@ function ExecutorButton({
         backgroundColor: isActive ? bgActive : bgDefault,
         borderColor: isActive ? borderActive : borderDefault,
       }}
-      disabled={!name}
+      disabled={!name && !executor?.position}
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId);
-        if (executor?.type === "flash") sendMessage({ type: "exec", address: execNumber, value: 1, phase: "press" });
+        if (sendEdges) sendMessage({ type: "exec", address: execNumber, value: 1, phase: "press" });
+      }}
+      onPointerCancel={() => {
+        if (sendEdges) sendMessage({ type: "exec", address: execNumber, value: 0, phase: "release" });
       }}
       onPointerUp={(event) => {
         if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-        sendMessage({ type: "exec", address: execNumber, value: executor?.type === "flash" ? 0 : 1, phase: executor?.type === "flash" ? "release" : "click" });
+        sendMessage({ type: "exec", address: execNumber, value: sendEdges ? 0 : 1, phase: sendEdges ? "release" : "click" });
       }}
     >
       <div className="text-[0.6rem] text-gray-500 absolute top-0 left-1">
-        {execNumber}
+        {executor?.position ?? execNumber}
       </div>
-      <div className="text-[0.6rem] text-gray-400 absolute top-0 right-1">
-        {executor?.mode || (executor?.type === "fader" ? "FD" : "CS")}
+      <div className="text-[0.6rem] text-gray-400 absolute top-0 left-5 right-1 truncate text-right">
+        {executor?.position ? executor.action?.replaceAll("_", " ").toUpperCase() : executor?.mode || (executor?.type === "fader" ? "FD" : "CS")}
       </div>
       <div
         className={clsx(
-          "text-[0.6rem] absolute top-1 left-1 right-1 bottom-1 flex items-center justify-center",
+          "text-[0.6rem] absolute top-3 left-1 right-1 bottom-1 flex items-center justify-center overflow-hidden",
           { "text-white": name },
           { "text-gray-800": !name }
         )}
@@ -209,12 +218,17 @@ function ExecutorPoti({
 }
 
 export function ExecutorGrid() {
+  const [page, setPage] = useState<number>();
   const [active, setActive] = useState<Record<number, number>>({});
   const [executors, setExecutors] = useState<Record<number, Executor>>([]);
   const handleMessage = useCallback((message: WSMessage) => {
     switch (message.type) {
       case "show-setup":
         setExecutors(message.data.executors || []);
+        setPage(message.data.playbackPage);
+        if (message.data.playbackPage || !message.data.executors) {
+          setActive(Object.fromEntries(Object.entries(message.data.executors ?? {}).map(([n, e]) => [n, e.value ?? 0])));
+        }
         break;
       case "val":
         setActive((prev) => ({
@@ -230,6 +244,7 @@ export function ExecutorGrid() {
   return (
     <div className="flex flex-col gap-4 h-full px-4 py-6">
       <div className="flex flex-row justify-end items-center h-[40px]">
+        {page && <span className="mr-auto text-sm text-gray-300">ToskLight · Page {page} · 31–70</span>}
         <div className="flex flex-row gap-4 items-center justify-end h-full pr-4">
           <ExecutorPoti
             execNumber={41}

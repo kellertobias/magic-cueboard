@@ -4,10 +4,15 @@ import { dotColorFromName } from "./dot-color";
 
 export interface MagicQData {
   showName: string | null;
+  playbackPage?: number;
+
   executors: Record<
     number,
     {
       number: number;
+      position?: number;
+      action?: string | null;
+      value?: number;
       name: string;
       type: "toggle" | "flash" | "solo" | "fader" | "other";
       color: string | null;
