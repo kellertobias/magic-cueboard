@@ -64,6 +64,11 @@ done
   test -x node_modules/.bin/concurrently
   test -x node_modules/.bin/tsx
   test -s .next/BUILD_ID
+  # npm start prepends this folder to PATH. Use the same Node as the build
+  # even when the display service starts npm under an older system Node.
+  runtime="$(run_node node -p 'process.execPath')"
+  test -x "$runtime"
+  ln -s "$runtime" node_modules/.bin/node
 )
 for entry in node_modules .next; do
   if [[ -e "$entry" ]]; then mv "$entry" "$stage/previous-$entry"; fi
