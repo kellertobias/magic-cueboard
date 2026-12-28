@@ -14,14 +14,40 @@ export function validateClockTimestamp(value: unknown): number {
 
 export class SystemClockService {
   private saving = false;
+  private displayReference?: { timestamp: number; receivedAt: number };
   constructor(
     private run: Runner = (file, args) => execute(file, args, { timeout: 10000 }),
     private platform = process.platform,
     private hasRTC: () => boolean = () => existsSync("/dev/rtc0") || existsSync("/dev/rtc"),
   ) {}
 
+  now() {
+    const ref = this.displayReference;
+    return ref ? Math.round(ref.timestamp + performance.now() - ref.receivedAt) : Date.now();
+  }
+
   snapshot() {
-    return { timestamp: Date.now(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+    return { timestamp: this.now(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  }
+
+  async syncFromWindows(value: unknown) {
+    const timestamp = validateClockTimestamp(value);
+    if (this.saving) return this.snapshot();
+    this.displayReference = undefined;
+    if (Math.abs(timestamp - Date.now()) < 1000) return this.snapshot();
+    this.displayReference = { timestamp, receivedAt: performance.now() };
+    if (this.platform !== "linux") return this.snapshot();
+    this.saving = true;
+    try {
+      // The bridge is a one-time reference, not a replacement for network time.
+      // Leave the host's NTP configuration untouched.
+      await this.run("sudo", ["-n", "date", "--set", `@${(this.now() / 1000).toFixed(3)}`]);
+      this.displayReference = undefined;
+      if (this.hasRTC()) {
+        await this.run("sudo", ["-n", "hwclock", "--systohc", "--utc"]);
+      }
+    } finally { this.saving = false; }
+    return this.snapshot();
   }
 
   async set(timestamp: unknown, source: unknown) {
@@ -41,6 +67,7 @@ export class SystemClockService {
       const effective = source === "phone" ? target + (performance.now() - started) : target;
       await this.run("sudo", ["-n", "date", "--set", `@${(effective / 1000).toFixed(3)}`]);
       systemTimeSet = true;
+      this.displayReference = undefined;
       let warning: string | undefined;
       if (this.hasRTC()) {
         try { await this.run("sudo", ["-n", "hwclock", "--systohc", "--utc"]); }

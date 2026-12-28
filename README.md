@@ -83,6 +83,10 @@ WINDOWS_MAGICQ_WS_URL=ws://10.99.0.1:47872/surface
 
 Use the updated Windows Hardware Bridge with Auto or ToskLight selected. The Pi shows the resolved page, positions 31–40, 41–50, 51–60 and 61–70 in screen order. Each key shows its assigned name, colour and first button function. The two pots retain their existing positions 41 and 42. The Windows bridge reads the loopback API and carries grid updates, touch and hardware input over the authenticated surface socket. TOSKLIGHT_API_URL is no longer required on the Pi. Empty slots are available for assignment.
 
+### Windows clock sync
+
+On each connection the Pi takes the first fresh Windows telemetry timestamp. It ignores cached snapshots and leaves network time settings alone. If the clocks differ by at least one second it updates the Linux clock, then the RTC if present. If the operating system denies the write, the Cueboard and MQTT time displays continue from the Windows timestamp. Manual and phone adjustments remain available.
+
 ### External SPL meter API
 
 Set `SPL_API_URL` to a JSON endpoint to display a network SPL meter instead of the local `splread` binary. Native `{ "measured": 91.2, "freqMode": "dBA" }`, simple `{ "value": 91.2 }`, and Home Assistant `{ "state": "91.2", "attributes": { "unit_of_measurement": "dBA" } }` responses are accepted. `SPL_API_INTERVAL_MS` controls polling and defaults to 250 ms.

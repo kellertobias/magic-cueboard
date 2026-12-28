@@ -3,6 +3,23 @@ import { SystemClockService } from "./system-clock";
 
 const timestamp = Date.UTC(2026, 8, 27, 12, 30, 15);
 describe("system clock", () => {
+  it("uses Windows once without changing NTP, and skips writes for small differences", async () => {
+    const run = vi.fn().mockResolvedValue({});
+    const clock = new SystemClockService(run, "linux", () => true);
+    await clock.syncFromWindows(Date.now() - 150);
+    expect(run).not.toHaveBeenCalled();
+    await clock.syncFromWindows(Date.now() - 86400000);
+    expect(run.mock.calls).toEqual([
+      ["sudo", ["-n", "date", "--set", expect.stringMatching(/^@\d+\.\d{3}$/)]],
+      ["sudo", ["-n", "hwclock", "--systohc", "--utc"]],
+    ]);
+  });
+  it("keeps the Windows reference on the display if the host denies a write", async () => {
+    const clock = new SystemClockService(vi.fn().mockRejectedValue(new Error("denied")), "linux");
+    const target = Date.now() - 86400000;
+    await expect(clock.syncFromWindows(target)).rejects.toThrow("denied");
+    expect(Math.abs(clock.now() - target)).toBeLessThan(500);
+  });
   it("sets the selected instant on Save and writes an available RTC in UTC", async () => {
     const run = vi.fn().mockResolvedValue({ stdout: "yes\n" });
     const clock = new SystemClockService(run, "linux", () => true);

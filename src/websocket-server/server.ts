@@ -18,7 +18,7 @@ import { OptimisticButtons } from "./services/optimistic-buttons";
 import { defaultSPLSettings, validateSPLSettings, type SPLSettings } from "../lib/spl-settings";
 import { defaultPiMessagesState, validatePiMessagesState, type PiMessage, type PiMessagesState } from "../lib/pi-messages";
 import { SPLStateCalculator, type SPLState } from "./services/spl-state";
-import { SystemClockService } from "./services/system-clock";
+import { SystemClockService, validateClockTimestamp } from "./services/system-clock";
 import { networkInterfaces } from "node:os";
 
 const hasSameWebSocketOrigin: VerifyClientCallbackSync = ({ origin, req }) => {
@@ -89,6 +89,7 @@ export class WebSocketService {
   private ignoredPhysicalReleases = new Set<number>();
   private optimisticButtons = new OptimisticButtons();
   private systemClock = new SystemClockService();
+  private awaitingWindowsTime = false;
 
   constructor({
     listenIp,
@@ -361,6 +362,7 @@ export class WebSocketService {
   private setupWindowsMagicQEvents(): void {
     this.windowsMagicq.on("connection", (connected: boolean) => {
       this.remoteSurfaceConnected = connected;
+      this.awaitingWindowsTime = connected;
       this.broadcast({ type: "system-connection", data: { connected } });
       if (!connected && this.magicqSource === "tosklight") this.clearToskGrid();
       if (!connected) { this.remoteHardwareAvailable = false; this.optimisticButtons.clear(); this.windowsSystem = null; this.broadcast({ type: "system-metrics", data: null }); }
@@ -375,14 +377,33 @@ export class WebSocketService {
       console.warn("[Windows MagicQ]", error.message);
     });
     this.windowsMagicq.on("snapshot", (snapshot: WindowsMagicQSnapshot) => { void this.handleWindowsSnapshot(snapshot); });
-    this.windowsMagicq.on("system-metrics", (value: WindowsSystemMetrics) => this.updateWindowsSystem(value));
+    this.windowsMagicq.on("system-metrics", (value: WindowsSystemMetrics) => {
+      if (!this.updateWindowsSystem(value)) return;
+      // A surface snapshot may contain cached metrics from before reconnect.
+      // Only a new telemetry frame can be a time reference.
+      if (!this.awaitingWindowsTime) return;
+      try { validateClockTimestamp(value?.timestamp); } catch { return; }
+      this.awaitingWindowsTime = false;
+      void this.syncWindowsTime(value.timestamp);
+    });
   }
 
-  private updateWindowsSystem(value: WindowsSystemMetrics | null): void {
-    if (value && (!Number.isFinite(value.timestamp) || !Number.isFinite(value.ramUsedBytes) || !Number.isFinite(value.ramTotalBytes) || !Array.isArray(value.cpuHistory))) return;
+  private async syncWindowsTime(timestamp: number): Promise<void> {
+    try {
+      await this.systemClock.syncFromWindows(timestamp);
+    } catch (error) {
+      console.warn("Windows time received, but the Pi clock or RTC could not be written:", error);
+    }
+    this.publishDisplayTime();
+    this.broadcast({ type: "clock-state", data: this.systemClock.snapshot() });
+  }
+
+  private updateWindowsSystem(value: WindowsSystemMetrics | null): boolean {
+    if (value && (!Number.isFinite(value.timestamp) || !Number.isFinite(value.ramUsedBytes) || !Number.isFinite(value.ramTotalBytes) || !Array.isArray(value.cpuHistory))) return false;
     if (value?.timestamp !== this.windowsSystem?.timestamp) this.windowsSystemReceivedAt = performance.now();
     this.windowsSystem = value;
     this.broadcast({ type: "system-metrics", data: this.systemMetricsForClient() });
+    return true;
   }
 
   private systemMetricsForClient(): WindowsSystemMetrics | null {
@@ -1374,7 +1395,7 @@ export class WebSocketService {
   }
 
   private publishDisplayTime(): void {
-    const time = new Date();
+    const time = new Date(this.systemClock.snapshot().timestamp);
     const value = `${time.getHours().toString().padStart(2, "0")}:${time
       .getMinutes()
       .toString()
