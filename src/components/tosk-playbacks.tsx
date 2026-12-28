@@ -12,7 +12,7 @@ const labels: Record<string, string> = {
 };
 
 function Card({ page, item, send }: { page: number; item: Executor; send: Send }) {
-  const held = useRef<{ id: number; page: number; x: number; y: number; level: number; drag: boolean } | null>(null);
+  const held = useRef<{ id: number; page: number; x: number; y: number; level: number; arc: boolean; drag: boolean } | null>(null);
   const level = Math.min(1, Math.max(0, item.value ?? 0));
   const action = item.action && (labels[item.action] ?? item.action.replaceAll("_", " ").toUpperCase());
   const rotary = Boolean(item.encoder);
@@ -21,15 +21,16 @@ function Card({ page, item, send }: { page: number; item: Executor; send: Send }
   function down(event: PointerEvent<HTMLButtonElement>) {
     if (held.current || event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    held.current = { id: event.pointerId, x: event.clientX, y: event.clientY, level, page, drag: false };
-    // The arc is a level gesture. The rest of the card is the configured action.
-    if (rotary && item.hasFader && (event.target as Element).closest("[data-dial]")) return;
-    emit("press", 1, page);
-    held.current.level = -1;
+    // The centre must press immediately for Flash and Swap, just like the cue label.
+    const dial = (event.target as Element).closest("[data-dial]")?.getBoundingClientRect();
+    const arc = Boolean(rotary && item.hasFader && dial &&
+      Math.hypot(event.clientX - dial.left - dial.width / 2, event.clientY - dial.top - dial.height / 2) > dial.width * .30);
+    held.current = { id: event.pointerId, x: event.clientX, y: event.clientY, level, page, arc, drag: false };
+    if (!arc) emit("press", 1, page);
   }
   function move(event: PointerEvent<HTMLButtonElement>) {
     const start = held.current;
-    if (!start || start.id !== event.pointerId || start.level < 0 || start.page !== page) return;
+    if (!start || start.id !== event.pointerId || !start.arc || start.page !== page) return;
     const delta = event.clientX - start.x + start.y - event.clientY;
     if (!start.drag && Math.abs(delta) < 5) return;
     start.drag = true;
@@ -39,7 +40,7 @@ function Card({ page, item, send }: { page: number; item: Executor; send: Send }
     const start = held.current;
     if (!start || start.id !== event.pointerId) return;
     held.current = null;
-    if (start.level < 0) emit("release", 0, start.page);
+    if (!start.arc) emit("release", 0, start.page);
     else if (!start.drag && event.type === "pointerup" && start.page === page) emit("click", 1, start.page);
   }
   const name = item.name || "Empty";
