@@ -4,12 +4,20 @@ import clsx from "clsx";
 import { useCallback, useState } from "react";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { btnBaseClasses } from "./button";
+import { ToskPlaybacks } from "./tosk-playbacks";
 
 export interface Executor {
   number: number;
   position?: number;
   action?: string | null;
   value?: number;
+  selected?: boolean;
+  loaded?: boolean;
+  running?: boolean;
+  cue?: string | null;
+  icon?: string | null;
+  encoder?: string;
+  hasFader?: boolean;
   name: string;
   type: "toggle" | "flash" | "solo" | "fader" | "other";
   color: string | null;
@@ -241,10 +249,11 @@ export function ExecutorGrid() {
 
   const { sendMessage } = useWebSocket(handleMessage, []);
 
+  if (page) return <ToskPlaybacks page={page} executors={executors} send={sendMessage} />;
+
   return (
     <div className="flex flex-col gap-4 h-full px-4 py-6">
       <div className="flex flex-row justify-end items-center h-[40px]">
-        {page && <span className="mr-auto text-sm text-gray-300">ToskLight · Page {page} · 31–70</span>}
         <div className="flex flex-row gap-4 items-center justify-end h-full pr-4">
           <ExecutorPoti
             execNumber={41}

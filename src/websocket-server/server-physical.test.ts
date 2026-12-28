@@ -10,6 +10,7 @@ function physicalRuntime(source: "windows" | "tosklight", type: "flash" | "toggl
   if (source === "tosklight") runtime.playbackPage = 1;
   runtime.state = { 1: { type, value: 0 }, 41: { type: "fader", value: 0 } };
   runtime.heldPhysicalButtons = new Map();
+  runtime.touches = new Map();
   runtime.ignoredPhysicalReleases = new Set();
   runtime.optimisticButtons = new OptimisticButtons();
   runtime.buttonController = { setButtonActive() {} };
@@ -30,6 +31,26 @@ function physicalRuntime(source: "windows" | "tosklight", type: "flash" | "toggl
 }
 
 describe("Pi Cueboard action routing", () => {
+  it("pins rotary touches to the displayed page and releases on client loss", async () => {
+    const { runtime } = physicalRuntime("tosklight", "flash");
+    const surface = runtime as unknown as {
+      handleExecutorMessage: (ws: unknown, message: unknown) => Promise<void>;
+      releaseTouches: (ws: unknown) => void;
+    };
+    const client = {}, sent: unknown[][] = [];
+    runtime.windowsMagicq = { sendExecutor(...args: unknown[]) { sent.push(args); return true; } };
+    runtime.state = { 71: { type: "flash", value: 0 } };
+    const touch = (phase: string, value: number) => surface.handleExecutorMessage(client, { address: 71, playbackPage: 1, phase, value });
+    await touch("level", .64);
+    await touch("press", 1);
+    runtime.playbackPage = 2;
+    await touch("release", 0);
+    await touch("press", 1);
+    runtime.playbackPage = 1;
+    await touch("press", 1);
+    surface.releaseTouches(client);
+    expect(sent).toEqual([[71, .64, "level", 1], [71, 1, "press", 1], [71, 0, "release", 1], [71, 1, "press", 1], [71, 0, "release", 1]]);
+  });
   it("uses the bridge snapshot for the second screen and forwards touch to the displayed page", async () => {
     const { runtime, state } = physicalRuntime("windows", "toggle");
     const surface = runtime as unknown as {
@@ -62,12 +83,13 @@ describe("Pi Cueboard action routing", () => {
     expect(calls).toEqual([["bridge", 1, 1, "press"], ["bridge", 1, 0, "release"], ["bridge", 41, 0.5, "level"]]);
   });
 
-  it("forwards both button edges and fader values to Windows ToskLight", () => {
+  it("forwards both button edges but ignores legacy pots in ToskLight", () => {
     const { calls, call } = physicalRuntime("tosklight", "toggle");
     call(1, 1, "press");
     call(1, 0, "release");
     call(41, 0.75, "level");
-    expect(calls).toEqual([["bridge", 1, 1, "press"], ["bridge", 1, 0, "release"], ["bridge", 41, 0.75, "level"]]);
+    call(42, 0.25, "level");
+    expect(calls).toEqual([["bridge", 1, 1, "press"], ["bridge", 1, 0, "release"]]);
   });
 
   it("keeps Flash momentary through the Windows bridge in ToskLight mode", () => {

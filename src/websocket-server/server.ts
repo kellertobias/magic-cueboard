@@ -64,6 +64,7 @@ export class WebSocketService {
 
   private timeInterval: NodeJS.Timeout | null = null;
   private magicqSource: "self" | "windows" | "tosklight";
+  private readonly touches = new Map<number, { client: WebSocket; page: number }>();
   private sourceSelection: "auto" | "self" | "windows" | "tosklight";
   private activeSurfaceMode: "idle" | "magicq" | "tosklight" = "idle";
   private windowsMagicq: WindowsMagicQService;
@@ -289,7 +290,7 @@ export class WebSocketService {
   }
 
   private handlePhysicalExecutor(number: number, value: number, phase: "press" | "release" | "level"): void {
-    if (this.magicqSource === "tosklight" && !this.playbackPage && phase !== "release") return;
+    if (this.magicqSource === "tosklight" && (number > 40 || (!this.playbackPage && phase !== "release"))) return;
     if (number <= 40 && phase === "press") {
       if (this.heldPhysicalButtons.has(number)) return;
       this.ignoredPhysicalReleases.delete(number);
@@ -469,7 +470,16 @@ export class WebSocketService {
       this.broadcast({ type: "magicq-connection", data: { connected: snapshot.connected, source: "windows" } });
   }
 
+  private releaseTouches(client?: WebSocket): void {
+    for (const [number, held] of this.touches ?? []) {
+      if (client && client !== held.client) continue;
+      this.windowsMagicq.sendExecutor(number, 0, "release", held.page);
+      this.touches.delete(number);
+    }
+  }
+
   private clearToskGrid(): void {
+    this.releaseTouches();
     this.releaseHeldPhysicalButtons();
     this.playbackPage = undefined;
     this.magicqData = { showName: null, executors: {} };
@@ -506,6 +516,7 @@ export class WebSocketService {
 
   private async activateRuntimeSource(source: "self" | "windows" | "tosklight"): Promise<void> {
     if (source === this.magicqSource) return;
+    this.releaseTouches();
     this.releaseHeldPhysicalButtons();
     this.optimisticButtons.clear();
     const previous = this.magicqSource;
@@ -595,6 +606,7 @@ export class WebSocketService {
 
       // Handle client disconnection
       ws.on("close", () => {
+        this.releaseTouches(ws);
         console.log("Client disconnected from WebSocket");
         // Clean up client preferences
         this.clientMessageTypes.delete(ws);
@@ -902,11 +914,29 @@ export class WebSocketService {
    */
   private async handleExecutorMessage(
     ws: WebSocket,
-    message: { address: number; value: number; phase?: string }
+    message: { address: number; value: number; phase?: string; playbackPage?: number }
   ): Promise<void> {
     try {
+      if (message.playbackPage !== undefined) {
+        if (this.magicqSource !== "tosklight" || !this.playbackPage) return;
+        const { address: n, phase, playbackPage: page, value } = message;
+        if (!Number.isInteger(n) || !((n >= 1 && n <= 40) || (n >= 71 && n <= 73))) return;
+        const held = this.touches.get(n);
+        if (phase === "release") {
+          if (held?.client === ws && held.page === page) {
+            this.touches.delete(n);
+            this.windowsMagicq.sendExecutor(n, 0, "release", page);
+          }
+          return;
+        }
+        if (page !== this.playbackPage || held || !this.state[n]) return;
+        if (phase !== "press" && phase !== "click" && !(phase === "level" && n >= 71)) return;
+        if (this.windowsMagicq.sendExecutor(n, value, phase, page) && phase === "press")
+          this.touches.set(n, { client: ws, page });
+        return;
+      }
       if (this.magicqSource === "windows" || this.magicqSource === "tosklight") {
-        if (this.magicqSource === "tosklight" && !this.playbackPage) return;
+        if (this.magicqSource === "tosklight" && (!this.playbackPage || Number(message.address) > 40)) return;
         const number = Number(message.address);
         const value = Number(message.value);
         const phase = message.phase === "press" || message.phase === "release" || message.phase === "click" || message.phase === "level"
