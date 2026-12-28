@@ -43,6 +43,7 @@ function Card({ page, item, send }: { page: number; item: Executor; send: Send }
     else if (!start.drag && event.type === "pointerup" && start.page === page) emit("click", 1, start.page);
   }
   const name = item.name || "Empty";
+  const image = !item.icon && item.image?.match(/^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/i)?.[0];
   return <button type="button" className={styles.card}
     aria-label={`Playback ${page}.${item.position}: ${name}`}
     data-rotary={rotary || undefined} data-empty={!item.name || undefined}
@@ -52,8 +53,10 @@ function Card({ page, item, send }: { page: number; item: Executor; send: Send }
     onPointerDown={down} onPointerMove={move} onPointerUp={finish}
     onPointerCancel={finish} onLostPointerCapture={finish}
     onClick={event => { if (event.detail === 0) emit("click", 1, page); }}>
+    {image && <span className={styles.art} style={{ backgroundImage: `url("${image}")` }} />}
+    {item.icon && <span className={styles.art} aria-hidden="true">{item.icon}</span>}
     <span className={styles.heading}>
-      <strong>{item.encoder && <b>{item.encoder} </b>}{item.icon && item.icon + " "}{name}</strong>
+      <strong>{item.encoder && <b>{item.encoder} </b>}{name}</strong>
       <span>{page}.{item.position}</span>
     </span>
     <span className={styles.footer}>

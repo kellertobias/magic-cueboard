@@ -16,6 +16,7 @@ export interface Executor {
   running?: boolean;
   cue?: string | null;
   icon?: string | null;
+  image?: string | null;
   encoder?: string;
   hasFader?: boolean;
   name: string;

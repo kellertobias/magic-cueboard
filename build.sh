@@ -49,7 +49,11 @@ cleanup() {
       fi
     done
   fi
-  rm -rf -- "$stage"
+  # The display service can own generated route-cache entries. A leftover
+  # cache must not turn a successful swap into a failed update and skip reload.
+  if ! rm -rf -- "$stage"; then
+    echo "Warning: some files in the old build cache remain at $stage" >&2
+  fi
 }
 trap cleanup EXIT
 git archive HEAD -- src package.json package-lock.json next.config.js postcss.config.js tailwind.config.js tsconfig.json | tar -x -C "$stage"
