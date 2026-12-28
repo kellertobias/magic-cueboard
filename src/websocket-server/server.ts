@@ -1,3 +1,4 @@
+import { rotaryPositions } from "../lib/tosk-playbacks";
 import { ChildProcess } from "./services/child-process";
 import { type MagicQData, MagicQHttpService } from "./services/magicq-http";
 import { MagicQOscService } from "./services/magicq-osc";
@@ -920,7 +921,7 @@ export class WebSocketService {
       if (message.playbackPage !== undefined) {
         if (this.magicqSource !== "tosklight" || !this.playbackPage) return;
         const { address: n, phase, playbackPage: page, value } = message;
-        if (!Number.isInteger(n) || !((n >= 1 && n <= 40) || (n >= 71 && n <= 73))) return;
+        if (!Number.isInteger(n) || !((n >= 1 && n <= 40) || rotaryPositions.includes(n))) return;
         const held = this.touches.get(n);
         if (phase === "release") {
           if (held?.client === ws && held.page === page) {
@@ -930,7 +931,7 @@ export class WebSocketService {
           return;
         }
         if (page !== this.playbackPage || held || !this.state[n]) return;
-        if (phase !== "press" && phase !== "click" && !(phase === "level" && n >= 71)) return;
+        if (phase !== "press" && phase !== "click" && !(phase === "level" && rotaryPositions.includes(n))) return;
         if (this.windowsMagicq.sendExecutor(n, value, phase, page) && phase === "press")
           this.touches.set(n, { client: ws, page });
         return;

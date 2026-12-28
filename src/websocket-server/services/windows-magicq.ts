@@ -1,3 +1,4 @@
+import { rotaryPositions } from "../../lib/tosk-playbacks";
 import { EventEmitter } from "node:events";
 import WebSocket from "ws";
 
@@ -127,7 +128,7 @@ export class WindowsMagicQService extends EventEmitter {
   }
 
   public sendExecutor(number: number, value: number, phase: "press" | "release" | "click" | "level", playbackPage?: number): boolean {
-    const rotary = playbackPage !== undefined && number >= 71 && number <= 73;
+    const rotary = playbackPage !== undefined && rotaryPositions.includes(number);
     if (this.socket?.readyState !== WebSocket.OPEN || !Number.isInteger(number) || number < 1 || (number > 42 && !rotary) || !Number.isFinite(value) || value < 0 || value > 1) return false;
     this.socket.send(JSON.stringify({ type: "executor-command", number, value, phase, playbackPage }));
     return true;

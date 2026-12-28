@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, type CSSProperties, type PointerEvent } from "react";
+import { rotaryPositions } from "../lib/tosk-playbacks";
 import type { Executor } from "./executor-grid";
 import styles from "./tosk-playbacks.module.scss";
 
@@ -79,7 +80,7 @@ export function ToskPlaybacks({ page, executors, send }: Props) {
   return <div className={styles.bank}>
     <div className={styles.top}>
       <span>ToskLight · Page {page}</span>
-      {[71, 72, 73].map(n => executors[n] &&
+      {rotaryPositions.map(n => executors[n] &&
         <Card key={n} page={page} item={executors[n]} send={send} />)}
     </div>
     <div className={styles.keys}>

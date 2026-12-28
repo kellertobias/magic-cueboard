@@ -81,7 +81,7 @@ WINDOWS_MAGICQ_WS_URL=ws://10.99.0.1:47872/surface
 
 ### ToskLight second screen
 
-Use the updated Windows Hardware Bridge with Auto or ToskLight selected. The Pi shows the resolved page, positions 31–40, 41–50, 51–60 and 61–70 in screen order. Each key shows its assigned name, colour and first button function. The two pots retain their existing positions 41 and 42. The Windows bridge reads the loopback API and carries grid updates, touch and hardware input over the authenticated surface socket. TOSKLIGHT_API_URL is no longer required on the Pi. Empty slots are available for assignment.
+Use the updated Windows Hardware Bridge with Auto or ToskLight selected. The Pi shows the resolved page, positions 31–40, 41–50, 51–60 and 61–70 in screen order. Each key shows its assigned name, colour and first button function. The four touch dials above the grid show positions 71–74 (B, C, D and GM). Drag the arc to set the level or hold the centre for button 1. The two legacy pots are reserved for MagicQ. The Windows bridge reads the loopback API and carries grid updates, touch and hardware input over the authenticated surface socket. TOSKLIGHT_API_URL is no longer required on the Pi. Empty slots are available for assignment.
 
 ### Windows clock sync
 

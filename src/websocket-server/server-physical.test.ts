@@ -31,7 +31,7 @@ function physicalRuntime(source: "windows" | "tosklight", type: "flash" | "toggl
 }
 
 describe("Pi Cueboard action routing", () => {
-  it("pins rotary touches to the displayed page and releases on client loss", async () => {
+  it.each([71, 72, 73, 74])("pins rotary %i to the displayed page and releases on client loss", async (position) => {
     const { runtime } = physicalRuntime("tosklight", "flash");
     const surface = runtime as unknown as {
       handleExecutorMessage: (ws: unknown, message: unknown) => Promise<void>;
@@ -39,8 +39,8 @@ describe("Pi Cueboard action routing", () => {
     };
     const client = {}, sent: unknown[][] = [];
     runtime.windowsMagicq = { sendExecutor(...args: unknown[]) { sent.push(args); return true; } };
-    runtime.state = { 71: { type: "flash", value: 0 } };
-    const touch = (phase: string, value: number) => surface.handleExecutorMessage(client, { address: 71, playbackPage: 1, phase, value });
+    runtime.state = { [position]: { type: "flash", value: 0 } };
+    const touch = (phase: string, value: number) => surface.handleExecutorMessage(client, { address: position, playbackPage: 1, phase, value });
     await touch("level", .64);
     await touch("press", 1);
     runtime.playbackPage = 2;
@@ -49,7 +49,7 @@ describe("Pi Cueboard action routing", () => {
     runtime.playbackPage = 1;
     await touch("press", 1);
     surface.releaseTouches(client);
-    expect(sent).toEqual([[71, .64, "level", 1], [71, 1, "press", 1], [71, 0, "release", 1], [71, 1, "press", 1], [71, 0, "release", 1]]);
+    expect(sent).toEqual([[position, .64, "level", 1], [position, 1, "press", 1], [position, 0, "release", 1], [position, 1, "press", 1], [position, 0, "release", 1]]);
   });
   it("uses the bridge snapshot for the second screen and forwards touch to the displayed page", async () => {
     const { runtime, state } = physicalRuntime("windows", "toggle");
