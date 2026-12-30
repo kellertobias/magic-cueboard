@@ -1,3 +1,4 @@
+import { setCueBackgrounds, useCueBackgrounds } from "../lib/cue-backgrounds";
 import type React from "react";
 import { useCallback, useState, useEffect } from "react";
 import { useWebSocket } from "@/hooks/useWebSocket";
@@ -74,6 +75,7 @@ export function OptionsModal({ isOpen, onClose }: OptionsModalProps) {
     hasError: boolean;
   } | null>(null);
   const [isBrightnessModalOpen, setIsBrightnessModalOpen] = useState(false);
+  const backgrounds = useCueBackgrounds();
   const [settingsPage, setSettingsPage] = useState<"spl" | "controls" | "system" | "time">("controls");
   const [isTerminalModalOpen, setIsTerminalModalOpen] = useState(false);
   const [pendingCommand, setPendingCommand] = useState<string | null>(null);
@@ -232,6 +234,14 @@ export function OptionsModal({ isOpen, onClose }: OptionsModalProps) {
                       className={clsx(btnBaseClasses, "text-xs", layoutMode === mode ? "border-blue-400 text-white bg-slate-800" : "border-gray-700 text-gray-400")}
                       onClick={() => sendMessage({ type: "set-layout", data: { mode } })}>{mode === "legacy" ? "Legacy" : "New"}</button>)}
                   </div>
+                </section>
+                <section>
+                  <h3 className="cueboard-section-label mb-2">ToskLight</h3>
+                  <button type="button" role="switch" aria-label="Cue backgrounds" aria-checked={backgrounds}
+                    className={clsx(btnBaseClasses, "text-xs w-full", backgrounds ? "border-blue-400 text-white bg-slate-800" : "border-gray-700 text-gray-400")}
+                    onClick={() => setCueBackgrounds(!backgrounds)}>
+                    Cue backgrounds {backgrounds ? "on" : "off"}
+                  </button>
                 </section>
                 {surfaceSource !== "tosklight" && <section>
                   <h3 className="cueboard-section-label mb-2">MagicQ show data</h3>

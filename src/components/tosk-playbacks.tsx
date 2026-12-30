@@ -3,6 +3,7 @@
 import { useRef, type CSSProperties, type PointerEvent } from "react";
 import { rotaryPositions } from "../lib/tosk-playbacks";
 import type { Executor } from "./executor-grid";
+import { cueArtwork, useCueBackgrounds } from "../lib/cue-backgrounds";
 import styles from "./tosk-playbacks.module.scss";
 
 type Send = (message: unknown) => void;
@@ -45,7 +46,7 @@ function Card({ page, item, send }: { page: number; item: Executor; send: Send }
     else if (!start.drag && event.type === "pointerup" && start.page === page) emit("click", 1, start.page);
   }
   const name = item.name || "Empty";
-  const image = !item.icon && item.image?.match(/^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*$/i)?.[0];
+  const { image, glyph, text } = cueArtwork(item.icon, item.image);
   return <button type="button" className={styles.card}
     aria-label={`Playback ${page}.${item.position}: ${name}`}
     data-rotary={rotary || undefined} data-empty={!item.name || undefined}
@@ -56,7 +57,8 @@ function Card({ page, item, send }: { page: number; item: Executor; send: Send }
     onPointerCancel={finish} onLostPointerCapture={finish}
     onClick={event => { if (event.detail === 0) emit("click", 1, page); }}>
     {image && <span className={styles.art} style={{ backgroundImage: `url("${image}")` }} />}
-    {item.icon && <span className={styles.art} aria-hidden="true">{item.icon}</span>}
+    {glyph && <span aria-hidden="true" className={styles.glyph} style={{ backgroundImage: `url("${glyph}")` }} />}
+    {text && <span className={styles.art} aria-hidden="true">{text}</span>}
     <span className={styles.heading}>
       <strong>{item.encoder && <b>{item.encoder} </b>}{name}</strong>
       <span>{page}.{item.position}</span>
@@ -77,7 +79,8 @@ function Card({ page, item, send }: { page: number; item: Executor; send: Send }
 }
 
 export function ToskPlaybacks({ page, executors, send }: Props) {
-  return <div className={styles.bank}>
+  const backgrounds = useCueBackgrounds();
+  return <div className={styles.bank} data-backgrounds={backgrounds ? "on" : "off"}>
     <div className={styles.top}>
       <span>ToskLight · Page {page}</span>
       {rotaryPositions.map(n => executors[n] &&

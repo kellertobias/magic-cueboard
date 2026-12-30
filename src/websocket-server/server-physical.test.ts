@@ -61,9 +61,14 @@ describe("Pi Cueboard action routing", () => {
     const sent: unknown[][] = [];
     runtime.windowsMagicq = { sendExecutor(...args: unknown[]) { sent.push(args); return true; } };
     runtime.sourceSelection = "auto";
-    const first = { number: 1, position: 31, name: "Wash", color: "ff8000", action: "flash", type: "flash", value: 1 };
+    const colors: unknown[][] = [];
+    runtime.buttonController = { setButtonActive() {}, setButtonColor(...args: unknown[]) { colors.push(args); } };
+    runtime.localHardwareConnected = true;
+    delete runtime.syncLocalButtonHardware;
+    const first = { number: 1, position: 31, name: "Spot Stage", color: "f59e0b", icon: "icon:fixture-type/profile-moving-light", action: "flash", type: "flash", value: 1 };
     const last = { number: 40, position: 70, name: "End", action: "go", type: "toggle", value: 0 };
     await surface.handleWindowsSnapshot({ source: "tosklight", playbackPage: 6, connected: true, executors: { 1: first, 40: last } });
+    expect(colors).toContainEqual([0, "e91"]);
     expect(surface.magicqData).toMatchObject({ playbackPage: 6, executors: { 1: first, 40: last } });
     expect(state()).toBe(1);
     await surface.handleExecutorMessage({}, { address: 40, value: 1, phase: "click" });

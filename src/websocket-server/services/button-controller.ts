@@ -222,7 +222,7 @@ export class ButtonControllerService extends EventEmitter {
       const internalButton = this.externalToInternalButton(button);
       if (internalButton !== null) {
         this.sendCommand(
-          `C${internalButton.toString().padStart(3, "0")}:${cueboardWireColor(color)}`
+          `C${internalButton.toString().padStart(3, "0")}:${color}`
         );
       }
     }
@@ -242,13 +242,14 @@ export class ButtonControllerService extends EventEmitter {
    * Sets the color for a button
    */
   public setButtonColor(button: number, color: string): void {
-    if (this.buttonColors.get(button) === color) return;
+    // The local firmware parses Cxxx:rgb and handles the NeoPixel byte order.
+    if (!/^[a-f0-9]{3}$/i.test(color) || this.buttonColors.get(button) === color) return;
     this.buttonColors.set(button, color);
     if (!this.isConnected) return;
     const internalButton = this.externalToInternalButton(button);
     if (internalButton !== null) {
       this.sendCommand(
-        `C${internalButton.toString().padStart(3, "0")}:${cueboardWireColor(color)}`
+        `C${internalButton.toString().padStart(3, "0")}:${color}`
       );
     }
   }
@@ -383,7 +384,4 @@ export class ButtonControllerService extends EventEmitter {
     }
     return result - 1;
   }
-}
-export function cueboardWireColor(color: string): string {
-  return `${color[2]}${color[1]}${color[0]}`;
 }

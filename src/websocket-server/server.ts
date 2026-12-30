@@ -1123,7 +1123,9 @@ export class WebSocketService {
       const button = Number(exec) - 1;
       if (button >= 0 && button < 40) {
         const rawColor = data.defaultColor ? "fc8" : data.color || "000";
-        const color = rawColor.length === 6 ? `${rawColor[0]}${rawColor[2]}${rawColor[4]}` : rawColor;
+        const color = /^[a-f0-9]{6}$/i.test(rawColor)
+          ? [0, 2, 4].map(i => Math.round(parseInt(rawColor.slice(i, i + 2), 16) / 17).toString(16)).join("")
+          : rawColor;
         this.buttonController.setButtonColor(button, color);
       }
     }
