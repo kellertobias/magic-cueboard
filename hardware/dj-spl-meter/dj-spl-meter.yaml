@@ -801,19 +801,19 @@ light:
 # Graphics and Fonts
 #-------------------------------------------
 font:
-  - file: "gfonts://Roboto"
+  - file: "fonts/Roboto[wdth,wght].ttf"
     id: roboto24
     size: 24
     bpp: 4
-  - file: "gfonts://Roboto"
+  - file: "fonts/Roboto[wdth,wght].ttf"
     id: roboto48
     size: 48
     bpp: 4
-  - file: "gfonts://Roboto"
+  - file: "fonts/Roboto[wdth,wght].ttf"
     id: font_large
     size: 162
     bpp: 4
-  - file: "gfonts://Roboto"
+  - file: "fonts/Roboto[wdth,wght].ttf"
     id: roboto16
     size: 16
     bpp: 4
